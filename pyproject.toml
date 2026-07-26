@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pixelviz"
+version = "1.0.0"
+description = "3D 像素可视化 — 本地 Python 图像处理 → 浏览器实时 3D 渲染"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+dependencies = [
+    "aiohttp>=3.8",
+    "numpy>=1.21",
+    "opencv-python>=4.5",
+    "requests>=2.25",
+]
+
+[project.scripts]
+pixelviz = "pixelviz.cli:main"
+
+[project.optional-dependencies]
+full = ["opencv-python>=4.5"]
+
+[tool.setuptools.packages.find]
+include = ["pixelviz*"]

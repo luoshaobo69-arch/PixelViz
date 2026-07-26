@@ -1,0 +1,1988 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PixelViz — 3D 像素可视化</title>
+<style>
+/* ============================================================
+   CSS Variables & Reset
+   ============================================================ */
+:root {
+  --bg: #0d1117;
+  --surface: #161b22;
+  --surface2: #21262d;
+  --border: #30363d;
+  --border2: #484f58;
+  --text: #f0f6fc;
+  --text2: #c9d1d9;
+  --text3: #8b949e;
+  --accent: #58a6ff;
+  --accent2: #1f6feb;
+  --green: #3fb950;
+  --red: #f85149;
+  --orange: #d2991d;
+  --radius: 10px;
+  --radius-sm: 6px;
+}
+*,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%;overflow:hidden;font-family:'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;background:var(--bg);color:var(--text);-webkit-font-smoothing:antialiased}
+
+/* Loading */
+#loading-overlay{position:fixed;inset:0;z-index:999;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;transition:opacity 0.5s}
+#loading-overlay.hidden{opacity:0;pointer-events:none}
+.loading-ring{width:44px;height:44px;border:3px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin 0.7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.loading-text{font-size:14px;color:var(--text2)}
+.loading-sub{font-size:11px;color:var(--text3)}
+.loading-pipeline{display:flex;gap:6px;align-items:center;font-size:10px;color:var(--text3);margin-top:4px}
+.pipeline-step{display:flex;align-items:center;gap:4px;padding:3px 8px;background:var(--surface2);border-radius:100px;opacity:0.4;transition:all 0.4s}
+.pipeline-step.done{opacity:1;color:var(--green)}
+.pipeline-step.active{opacity:1;color:var(--accent);box-shadow:0 0 8px rgba(88,166,255,0.3)}
+.pipeline-arrow{color:var(--text3)}
+
+/* Three.js */
+#three-container{position:fixed;inset:0;z-index:1}
+#three-container canvas{display:block}
+
+/* Header */
+.header{position:fixed;top:0;left:0;right:0;z-index:10;height:48px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;background:rgba(22,27,34,0.85);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--border)}
+.header-left{display:flex;align-items:center;gap:10px}
+.header-logo{font-size:16px;font-weight:700;letter-spacing:-0.01em;display:flex;align-items:center;gap:7px}
+.header-logo .icon{width:22px;height:22px;border-radius:6px;background:linear-gradient(135deg,var(--accent),#a371f7);display:flex;align-items:center;justify-content:center;font-size:12px}
+.header-badge{font-size:10px;padding:2px 8px;border-radius:100px;background:rgba(88,166,255,0.12);color:var(--accent);font-weight:600;letter-spacing:0.04em}
+.header-right{display:flex;align-items:center;gap:14px;font-size:11px;color:var(--text3);font-variant-numeric:tabular-nums}
+.status-dot{width:6px;height:6px;border-radius:50%;background:var(--text3);transition:all 0.3s}
+.status-dot.ready{background:var(--green);box-shadow:0 0 6px rgba(63,185,80,0.5)}
+.status-dot.live{background:var(--red);animation:blink 0.8s ease-in-out infinite;box-shadow:0 0 8px rgba(248,81,73,0.6)}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:0.3}}
+
+/* Sidebar */
+.sidebar{position:fixed;left:12px;top:60px;bottom:12px;z-index:10;width:284px;background:rgba(22,27,34,0.9);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--border);border-radius:var(--radius);display:flex;flex-direction:column;overflow:hidden;box-shadow:0 8px 32px rgba(0,0,0,0.4)}
+.sidebar-tabs{display:flex;border-bottom:1px solid var(--border);flex-shrink:0}
+.sidebar-tab{flex:1;padding:11px 6px;border:none;background:none;color:var(--text3);font-size:11px;font-weight:600;cursor:pointer;transition:all 0.2s;font-family:inherit;text-align:center}
+.sidebar-tab:hover{color:var(--text2);background:rgba(255,255,255,0.02)}
+.sidebar-tab.active{color:var(--accent);box-shadow:inset 0 -2px 0 var(--accent);background:rgba(88,166,255,0.04)}
+.sidebar-body{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:14px}
+.sidebar-body::-webkit-scrollbar{width:4px}
+.sidebar-body::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px}
+
+/* Sections */
+.sec{display:flex;flex-direction:column;gap:6px}
+.sec-label{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.07em;color:var(--text3)}
+.sec-desc{font-size:11px;color:var(--text3);line-height:1.5}
+hr{width:100%;border:none;border-top:1px solid var(--border);margin:2px 0}
+
+/* Pipeline indicator */
+.pipeline{display:flex;align-items:center;gap:2px;font-size:9px;padding:6px 10px;background:var(--surface);border-radius:var(--radius-sm);border:1px solid var(--border);overflow:hidden}
+.pipeline-item{display:flex;align-items:center;gap:3px;color:var(--text3);white-space:nowrap}
+.pipeline-item .dot{width:5px;height:5px;border-radius:50%;background:var(--text3);flex-shrink:0}
+.pipeline-item.active .dot{background:var(--accent);box-shadow:0 0 6px rgba(88,166,255,0.6)}
+.pipeline-item.done .dot{background:var(--green)}
+.pipeline-sep{color:var(--border2);margin:0 2px;flex-shrink:0}
+
+/* Channel pills */
+.channel-row{display:flex;gap:3px}
+.channel-btn{flex:1;padding:7px 3px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface2);color:var(--text3);cursor:pointer;font-size:11px;font-weight:500;transition:all 0.2s;font-family:inherit;text-align:center}
+.channel-btn:hover{border-color:var(--border2)}
+.channel-btn.active{border-color:var(--accent);background:rgba(88,166,255,0.1);color:var(--accent)}
+
+/* Sliders */
+.slider-row{display:flex;justify-content:space-between;align-items:center}
+.slider-val{font-size:11px;font-weight:600;color:var(--accent);font-variant-numeric:tabular-nums;min-width:32px;text-align:right}
+input[type=range]{-webkit-appearance:none;width:100%;height:4px;border-radius:2px;background:var(--border);outline:none;cursor:pointer}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:var(--accent);cursor:pointer;border:2px solid rgba(255,255,255,0.15);transition:box-shadow 0.2s}
+input[type=range]::-webkit-slider-thumb:hover{box-shadow:0 0 12px rgba(88,166,255,0.5)}
+
+/* Select */
+.custom-select{width:100%;padding:7px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface2);color:var(--text2);font-size:11px;font-family:inherit;cursor:pointer;outline:none}
+.custom-select:focus{border-color:var(--accent)}
+
+/* Toggle */
+.toggle-row{display:flex;justify-content:space-between;align-items:center}
+.toggle-label{font-size:11px;color:var(--text2)}
+.toggle{position:relative;width:40px;height:22px}
+.toggle input{display:none}
+.toggle-track{position:absolute;inset:0;border-radius:100px;background:var(--border);cursor:pointer;transition:background 0.2s}
+.toggle input:checked+.toggle-track{background:var(--accent2)}
+.toggle-thumb{position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform 0.2s}
+.toggle input:checked~.toggle-thumb{transform:translateX(18px)}
+
+/* Buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 14px;border:1px solid var(--border);border-radius:var(--radius-sm);font-size:12px;font-weight:500;cursor:pointer;background:var(--surface2);color:var(--text2);transition:all 0.2s;font-family:inherit;width:100%}
+.btn:hover{background:#2a3342;border-color:var(--border2)}
+.btn-primary{background:var(--accent2);border-color:var(--accent2);color:#fff;font-weight:600}
+.btn-primary:hover{background:#388bfd;box-shadow:0 4px 16px rgba(31,111,235,0.35)}
+.btn-danger{background:rgba(248,81,73,0.12);border-color:rgba(248,81,73,0.25);color:var(--red)}
+.btn-danger:hover{background:rgba(248,81,73,0.22)}
+.btn-xs{padding:5px 10px;font-size:10px;width:auto}
+.btn:disabled{opacity:0.35;cursor:not-allowed}
+
+/* Upload zone */
+.upload-zone{border:2px dashed var(--border);border-radius:var(--radius-sm);padding:20px 14px;text-align:center;cursor:pointer;transition:all 0.2s;background:rgba(255,255,255,0.01)}
+.upload-zone:hover{border-color:var(--accent);background:rgba(88,166,255,0.03)}
+.upload-zone-icon{font-size:24px;margin-bottom:4px;opacity:0.7}
+.upload-zone-text{font-size:11px;color:var(--text3)}
+
+/* Video controls */
+.video-ctrl{display:flex;gap:6px;align-items:center}
+.video-progress{flex:1;height:3px;border-radius:2px;background:var(--border);cursor:pointer}
+.video-progress-fill{height:100%;border-radius:2px;background:var(--accent);transition:width 0.15s linear}
+.video-time{font-size:9px;color:var(--text3);font-variant-numeric:tabular-nums;white-space:nowrap;min-width:56px;text-align:right}
+
+/* Minimap */
+#minimap-panel{position:fixed;bottom:52px;right:12px;z-index:10;width:180px;background:rgba(22,27,34,0.92);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--border);border-radius:var(--radius);box-shadow:0 8px 32px rgba(0,0,0,0.45);overflow:hidden;transition:all 0.3s}
+#minimap-panel.collapsed .minimap-body{display:none}
+#minimap-panel.collapsed{width:auto}
+.minimap-header{display:flex;justify-content:space-between;align-items:center;padding:6px 10px;font-size:10px;font-weight:600;color:var(--text3);border-bottom:1px solid var(--border);cursor:pointer;user-select:none}
+.minimap-toggle{background:none;border:none;color:var(--text3);cursor:pointer;font-size:12px;padding:0 2px;transition:transform 0.3s}
+#minimap-panel.collapsed .minimap-toggle{transform:rotate(-90deg)}
+.minimap-body{position:relative;padding:8px;display:flex;align-items:center;justify-content:center}
+#minimap-canvas{display:block;border-radius:3px;width:160px;height:160px;image-rendering:pixelated;border:1px solid var(--border)}
+.minimap-viewfinder{position:absolute;top:8px;left:8px;right:8px;bottom:8px;border:2px solid rgba(255,255,255,0.35);border-radius:3px;pointer-events:none;box-sizing:border-box}
+
+/* Info bar */
+.info-bar{position:fixed;bottom:10px;left:50%;transform:translateX(-50%);z-index:10;display:flex;gap:16px;padding:6px 16px;background:rgba(22,27,34,0.85);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--border);border-radius:100px;font-size:10px;color:var(--text3);font-variant-numeric:tabular-nums;box-shadow:0 4px 20px rgba(0,0,0,0.3)}
+.info-item{display:flex;align-items:center;gap:4px}
+
+/* Toast */
+#toast-container{position:fixed;top:56px;right:12px;z-index:100;display:flex;flex-direction:column;gap:5px}
+.toast{padding:8px 16px;background:var(--surface);border:1px solid var(--border);border-radius:100px;font-size:11px;color:var(--text2);box-shadow:0 4px 16px rgba(0,0,0,0.4);animation:slideIn 0.25s ease-out}
+.toast.error{border-color:rgba(248,81,73,0.35);color:var(--red)}
+@keyframes slideIn{from{opacity:0;transform:translateX(14px)}to{opacity:1;transform:translateX(0)}}
+
+/* File inputs */
+.file-input{display:none}
+
+/* Welcome overlay */
+.welcome{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:3;text-align:center;pointer-events:none;transition:opacity 0.5s}
+.welcome.hidden{opacity:0}
+.welcome-icon{font-size:52px;margin-bottom:10px;filter:drop-shadow(0 4px 20px rgba(0,0,0,0.6))}
+.welcome h2{font-size:20px;font-weight:700;margin-bottom:4px}
+.welcome p{font-size:12px;color:var(--text3);line-height:1.5}
+
+/* Responsive */
+@media(max-width:840px){.sidebar{left:4px;right:4px;bottom:4px;top:auto;width:auto;max-height:340px;border-radius:var(--radius) var(--radius) 0 0}.info-bar{bottom:auto;top:52px}}
+
+/* Code Editor */
+.code-editor{width:100%;min-height:160px;padding:10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:#0d1117;color:#e6edf3;font-family:'JetBrains Mono','Cascadia Code','Consolas','SF Mono',monospace;font-size:11px;line-height:1.55;resize:vertical;outline:none;tab-size:4;white-space:pre-wrap;overflow-y:auto}
+.code-editor:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(88,166,255,0.1)}
+.code-editor::placeholder{color:var(--text3)}
+.code-output{width:100%;max-height:80px;overflow-y:auto;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:#0d1117;font-family:'JetBrains Mono','Cascadia Code','Consolas',monospace;font-size:10px;line-height:1.4;color:var(--text3);white-space:pre-wrap}
+.code-output.error{color:var(--red);border-color:rgba(248,81,73,0.3)}
+.code-output.success{color:var(--green)}
+.py-status{display:flex;align-items:center;gap:6px;font-size:10px;padding:4px 8px;border-radius:100px}
+.py-status.ready{color:var(--green);background:rgba(63,185,80,0.08)}
+.py-status.loading{color:var(--orange);background:rgba(210,153,29,0.08)}
+.py-status.off{color:var(--text3);background:rgba(255,255,255,0.03)}
+
+/* Learning panel */
+.learn-header:hover{background:var(--surface2);color:var(--text)}
+.learn-header.open .learn-arrow{transform:rotate(90deg)}
+.learn-body code{background:rgba(255,255,255,0.06);padding:1px 5px;border-radius:3px;font-size:10px;color:var(--accent)}
+.learn-body pre{background:rgba(0,0,0,0.3);padding:8px 10px;border-radius:4px;overflow-x:auto;font-size:10px;line-height:1.5;margin:4px 0;color:#e6edf3}
+.learn-body ul,.learn-body ol{padding-left:16px;margin:4px 0}
+.learn-body p{margin:4px 0}
+
+/* Color key (equalizer style) */
+.color-key{display:flex;align-items:center;gap:4px;height:14px;border-radius:2px;overflow:hidden;border:1px solid var(--border)}
+.color-key span{flex:1;height:100%}
+</style>
+</head>
+<body>
+
+<!-- Loading (shown ~0.5s until Three.js inits) -->
+<div id="loading-overlay">
+  <div class="loading-ring"></div>
+  <div class="loading-text" id="loading-msg">PixelViz 启动中…</div>
+  <div class="loading-sub" id="loading-sub"></div>
+</div>
+
+<!-- Three.js -->
+<div id="three-container"></div>
+
+<!-- Welcome -->
+<div class="welcome" id="welcome">
+  <div class="welcome-icon">🎛</div>
+  <h2>3D 像素可视化</h2>
+  <p>上传图片 · 打开摄像头 · 加载视频<br>像素将以音响均衡器风格在三维空间中呈现</p>
+</div>
+
+<!-- Header -->
+<div class="header">
+  <div class="header-left">
+    <div class="header-logo"><div class="icon">⬡</div>PixelViz</div>
+    <div class="header-badge">OpenCV</div>
+  </div>
+  <div class="header-right">
+    <span id="remote-badge" style="font-size:10px;font-weight:600"></span>
+    <span id="pipeline-status">等待数据</span>
+    <span class="status-dot" id="status-dot"></span>
+    <span id="fps-display">FPS --</span>
+  </div>
+</div>
+
+<!-- Sidebar -->
+<div class="sidebar" id="sidebar">
+  <div class="sidebar-tabs" id="sidebar-tabs">
+    <button class="sidebar-tab active" data-tab="image">🖼 图片</button>
+    <button class="sidebar-tab" data-tab="camera">📹 摄像头</button>
+    <button class="sidebar-tab" data-tab="video">🎬 视频</button>
+  </div>
+  <div class="sidebar-body" id="sidebar-body"></div>
+</div>
+
+<!-- Minimap — source preview -->
+<div id="minimap-panel">
+  <div class="minimap-header">
+    <span>📺 源画面</span>
+    <button class="minimap-toggle" id="minimap-toggle" title="切换显示">▾</button>
+  </div>
+  <div class="minimap-body" id="minimap-body">
+    <canvas id="minimap-canvas" width="160" height="160"></canvas>
+  </div>
+</div>
+
+<!-- Info bar -->
+<div class="info-bar" id="info-bar">
+  <div class="info-item">🔲 <span id="info-res">64×64</span></div>
+  <div class="info-item">📐 <span id="info-ch">灰度</span></div>
+  <div class="info-item">📏 <span id="info-scl">1.5×</span></div>
+  <div class="info-item" id="info-source" style="display:none">📷 <span id="info-src-name">--</span></div>
+</div>
+
+<!-- Toast -->
+<div id="toast-container"></div>
+
+<!-- Hidden elements -->
+<canvas id="proc-canvas" style="position:fixed;left:-9999px;top:0;pointer-events:none"></canvas>
+<canvas id="filtered-canvas" style="position:fixed;left:-9999px;top:0;pointer-events:none"></canvas>
+<video id="hidden-video" style="position:fixed;left:-9999px;top:0;pointer-events:none" playsinline muted></video>
+<input type="file" class="file-input" id="image-input" accept="image/*">
+<input type="file" class="file-input" id="video-input" accept="video/*">
+
+<!-- OpenCV.js (background, non-blocking) -->
+<script>
+var Module = { onRuntimeInitialized() { window._cvReady = true; document.dispatchEvent(new Event('opencv-ready')); } };
+</script>
+<script async src="https://docs.opencv.org/4.9.0/opencv.js"></script>
+
+<!-- Pyodide — Python in browser via WebAssembly -->
+<script src="https://cdn.jsdelivr.net/pyodide/v0.26.1/full/pyodide.js"></script>
+
+<!-- Three.js -->
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/" } }
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ============================================================
+// DOM refs
+// ============================================================
+const $ = id => document.getElementById(id);
+const threeContainer = $('three-container');
+const loadingOverlay = $('loading-overlay');
+const loadingMsg = $('loading-msg');
+const loadingSub = $('loading-sub');
+const welcome = $('welcome');
+const sidebarBody = $('sidebar-body');
+const statusDot = $('status-dot');
+const pipelineStatus = $('pipeline-status');
+const fpsDisplay = $('fps-display');
+const procCanvas = $('proc-canvas');
+const procCtx = procCanvas.getContext('2d', { willReadFrequently: true });
+const filteredCanvas = $('filtered-canvas');
+const filteredCtx = filteredCanvas.getContext('2d');
+const hiddenVideo = $('hidden-video');
+const imageInput = $('image-input');
+const videoInput = $('video-input');
+const toastContainer = $('toast-container');
+const minimapPanel = $('minimap-panel');
+const minimapCanvas = $('minimap-canvas');
+const minimapCtx = minimapCanvas.getContext('2d');
+const minimapView = $('minimap-viewfinder');
+
+// ============================================================
+// State
+// ============================================================
+const state = {
+  tab: 'image',
+  channel: 'luminance',
+  resolution: 64,
+  heightScale: 1.5,
+  autoRotate: true,
+  cameraActive: false,
+  cameraDeviceId: null,
+  cameraList: [],
+  videoLoaded: false,
+  videoPlaying: false,
+  hasData: false,
+  currentImage: null,
+  opencvReady: false,
+  pipelineStage: 'idle', // 'idle' | 'upload' | 'process' | 'render'
+  // Operation log — separate arrays per source type
+  operationLogs: { image: [], camera: [], video: [] },
+  originalPixelBuffer: null, // Stored original pixels for reset
+  imageBytes: null,          // Raw image file bytes for Python access
+  imageName: '',             // Original filename for Python context
+  // Python (Pyodide) — preloaded in background
+  pyodideReady: false,
+  pyodideLoading: false,
+  pyodidePreloaded: false,   // true once background init started
+  pythonPackages: [],
+  // Remote API mode
+  remoteMode: false,         // true when data comes from external Python
+  wsConnected: false,
+};
+
+// ============================================================
+// Three.js globals
+// ============================================================
+let scene, camera, renderer, controls;
+let instancedMesh, barTopper;
+let posV = new THREE.Vector3(), quatV = new THREE.Quaternion(), sclV = new THREE.Vector3();
+let mat4 = new THREE.Matrix4();
+let currentH, targetH;      // Float32Array for heights
+let currentC, targetC;      // THREE.Color[] for colors
+let velocityH;              // Float32Array for spring velocity
+let animId;
+let frameCount = 0, fpsTimer = 0, displayFps = 0;
+let lastFrameTime = 0;
+
+// Spring physics constants (equalizer bounce)
+const SPRING = 8.0;    // spring force
+const DAMPING = 5.5;   // damping
+const MAX_VEL = 30;    // max velocity
+
+// ============================================================
+// Helpers
+// ============================================================
+function toast(msg, cls = '') {
+  const t = document.createElement('div'); t.className = 'toast ' + cls; t.textContent = msg;
+  toastContainer.appendChild(t);
+  setTimeout(() => { t.style.opacity = '0'; t.style.transition = 'opacity 0.3s'; setTimeout(() => t.remove(), 300); }, 2000);
+}
+function setStatus(type, text) { statusDot.className = 'status-dot ' + type; pipelineStatus.textContent = text; }
+function hideWelcome() { welcome.classList.add('hidden'); }
+function updateInfoBar() {
+  $('info-res').textContent = state.resolution + '×' + state.resolution;
+  $('info-ch').textContent = { red: '红通道', green: '绿通道', blue: '蓝通道', luminance: '灰度' }[state.channel];
+  $('info-scl').textContent = state.heightScale.toFixed(1) + '×';
+}
+
+// ============================================================
+// Color map — audio equalizer heat gradient
+// ============================================================
+function equalizerColor(height, maxH) {
+  // cool (blue/cyan) → warm (yellow/red) based on height
+  const t = Math.max(0, Math.min(1, height / maxH));
+  if (t < 0.25) return new THREE.Color().setHSL(0.6, 0.9, 0.25 + t * 1.6);       // deep blue → bright blue
+  if (t < 0.5)  return new THREE.Color().setHSL(0.55 - (t - 0.25) * 0.6, 1.0, 0.45 + (t - 0.25) * 1.2); // blue → cyan
+  if (t < 0.75) return new THREE.Color().setHSL(0.4 - (t - 0.5) * 0.8, 1.0, 0.55 + (t - 0.5) * 1.0);    // cyan → yellow
+  return new THREE.Color().setHSL(0.12 - (t - 0.75) * 0.12, 1.0, 0.6 + (t - 0.75) * 1.0);                // yellow → orange-red
+}
+
+// ============================================================
+// OpenCV readiness
+// ============================================================
+function waitForOpenCV() {
+  return new Promise(resolve => {
+    if (window._cvReady && typeof cv !== 'undefined' && cv.Mat) { resolve(); return; }
+    document.addEventListener('opencv-ready', () => resolve(), { once: true });
+    let n = 0;
+    const iv = setInterval(() => {
+      if (typeof cv !== 'undefined' && cv.Mat) { clearInterval(iv); resolve(); }
+      if (++n > 800) { clearInterval(iv); resolve(); }
+    }, 100);
+  });
+}
+
+// ============================================================
+// Camera enumeration — with proper labels
+// ============================================================
+async function enumerateCameras() {
+  // Try to get permission first so we can read device labels
+  let hasPermission = false;
+  try {
+    const tmp = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+    tmp.getTracks().forEach(t => t.stop());
+    hasPermission = true;
+  } catch (e) {
+    // Permission denied or no camera — still try to enumerate
+  }
+
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    state.cameraList = devices.filter(d => d.kind === 'videoinput').map((d, i) => {
+      // Build a friendly label
+      let label = d.label || '';
+      if (!label && hasPermission) {
+        label = '摄像头 ' + (i + 1);
+      } else if (!label) {
+        label = '摄像头 ' + (i + 1) + '（需授权查看名称）';
+      }
+      // Tag built-in vs external
+      if (label.toLowerCase().includes('built-in') || label.toLowerCase().includes('integrated') || label.includes('内建') || label.includes('内置')) {
+        label = '💻 ' + label + ' [内置]';
+      } else if (label.toLowerCase().includes('usb') || label.toLowerCase().includes('external') || label.includes('外接') || label.includes('USB')) {
+        label = '🔌 ' + label + ' [外接]';
+      }
+      return { deviceId: d.deviceId, label, groupId: d.groupId };
+    });
+
+    if (state.cameraList.length === 0) {
+      state.cameraList = [{ deviceId: '', label: '未检测到摄像头', groupId: '' }];
+    }
+
+    // Set default to first camera if not set
+    if (!state.cameraDeviceId && state.cameraList.length > 0 && state.cameraList[0].deviceId) {
+      state.cameraDeviceId = state.cameraList[0].deviceId;
+    }
+  } catch (e) {
+    state.cameraList = [{ deviceId: '', label: '无法枚举摄像头', groupId: '' }];
+  }
+}
+
+// ============================================================
+// Three.js Init
+// ============================================================
+function initThree() {
+  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.3;
+  renderer.setClearColor('#0d1117');
+  threeContainer.appendChild(renderer.domElement);
+
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color('#0d1117');
+
+  camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.5, 200);
+  camera.position.set(55, 42, 58);
+  camera.lookAt(0, 2, 0);
+
+  controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true; controls.dampingFactor = 0.07;
+  controls.autoRotate = state.autoRotate; controls.autoRotateSpeed = 0.6;
+  controls.minDistance = 8; controls.maxDistance = 180;
+  controls.maxPolarAngle = Math.PI * 0.62; controls.target.set(0, 2, 0);
+  controls.update();
+
+  // Lighting — dramatic
+  scene.add(new THREE.AmbientLight('#334466', 2.0));
+
+  const key = new THREE.DirectionalLight('#ffffff', 5.5);
+  key.position.set(35, 50, 20);
+  key.castShadow = true;
+  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.camera.near = 0.5; key.shadow.camera.far = 160;
+  key.shadow.camera.left = -55; key.shadow.camera.right = 55;
+  key.shadow.camera.top = 55; key.shadow.camera.bottom = -55;
+  key.shadow.bias = -0.0002; key.shadow.normalBias = 0.03;
+  scene.add(key);
+
+  const fill = new THREE.DirectionalLight('#8899cc', 2.0);
+  fill.position.set(-20, 15, -10); scene.add(fill);
+
+  const rim = new THREE.DirectionalLight('#ff9966', 1.5);
+  rim.position.set(0, 5, -35); scene.add(rim);
+
+  // Reflective ground
+  const gndGeo = new THREE.PlaneGeometry(140, 140);
+  const gndMat = new THREE.MeshStandardMaterial({ color: '#151d2b', roughness: 0.55, metalness: 0.3 });
+  const ground = new THREE.Mesh(gndGeo, gndMat);
+  ground.rotation.x = -Math.PI / 2; ground.position.y = -0.2;
+  ground.receiveShadow = true; scene.add(ground);
+
+  // Grid overlay
+  const grid = new THREE.PolarGridHelper(50, 100, 50, 256, '#2a3355', '#1a2240');
+  grid.position.y = 0.02; scene.add(grid);
+
+  // Thin grid lines on ground
+  const gridLineSize = 70;
+  const gridStep = 1;
+  const lineMat = new THREE.LineBasicMaterial({ color: '#1e2a40', transparent: true, opacity: 0.3 });
+  for (let i = -gridLineSize / 2; i <= gridLineSize / 2; i += gridStep) {
+    const pts1 = [new THREE.Vector3(i, 0.03, -gridLineSize / 2), new THREE.Vector3(i, 0.03, gridLineSize / 2)];
+    const pts2 = [new THREE.Vector3(-gridLineSize / 2, 0.03, i), new THREE.Vector3(gridLineSize / 2, 0.03, i)];
+    scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts1), lineMat));
+    scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts2), lineMat));
+  }
+
+  createGrid(state.resolution);
+  animate();
+}
+
+// ============================================================
+// Create / Recreate Grid (equalizer-style thin bars)
+// ============================================================
+function createGrid(res) {
+  if (instancedMesh) {
+    scene.remove(instancedMesh);
+    instancedMesh.geometry.dispose();
+    instancedMesh.material.dispose();
+  }
+  if (barTopper) {
+    scene.remove(barTopper);
+    barTopper.geometry.dispose();
+    barTopper.material.dispose();
+    barTopper = null;
+  }
+
+  const count = res * res;
+  // Thin bars like equalizer — 0.35 wide with 1.0 spacing → 0.65 gap
+  const geo = new THREE.BoxGeometry(0.4, 1, 0.4, 1, 1, 1);
+  // Emissive material for glow effect
+  const mat = new THREE.MeshStandardMaterial({ roughness: 0.25, metalness: 0.05, emissive: new THREE.Color('#000000'), emissiveIntensity: 0.3 });
+
+  instancedMesh = new THREE.InstancedMesh(geo, mat, count);
+  instancedMesh.castShadow = true; instancedMesh.receiveShadow = true;
+  instancedMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+
+  const half = (res - 1) / 2;
+  for (let i = 0; i < count; i++) {
+    const col = i % res, row = Math.floor(i / res);
+    posV.set(col - half, 0.02, row - half);
+    quatV.identity(); sclV.set(1, 0.02, 1);
+    mat4.compose(posV, quatV, sclV);
+    instancedMesh.setMatrixAt(i, mat4);
+    instancedMesh.setColorAt(i, new THREE.Color('#1a2035'));
+  }
+  instancedMesh.instanceMatrix.needsUpdate = true;
+  if (instancedMesh.instanceColor) instancedMesh.instanceColor.needsUpdate = true;
+  scene.add(instancedMesh);
+
+  // Buffers
+  currentH = new Float32Array(count); targetH = new Float32Array(count);
+  velocityH = new Float32Array(count);
+  currentC = new Array(count); targetC = new Array(count);
+  const dc = new THREE.Color('#1a2035');
+  for (let i = 0; i < count; i++) {
+    currentH[i] = targetH[i] = 0.02; velocityH[i] = 0;
+    currentC[i] = dc.clone(); targetC[i] = dc.clone();
+  }
+
+  // Bar top glow dots (InstancedMesh with small spheres)
+  const topGeo = new THREE.SphereGeometry(0.18, 6, 4);
+  const topMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
+  barTopper = new THREE.InstancedMesh(topGeo, topMat, count);
+  barTopper.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  for (let i = 0; i < count; i++) {
+    const col = i % res, row = Math.floor(i / res);
+    posV.set(col - half, 0.02, row - half);
+    mat4.compose(posV, quatV.identity(), sclV.set(0.01, 0.01, 0.01));
+    barTopper.setMatrixAt(i, mat4);
+  }
+  barTopper.instanceMatrix.needsUpdate = true;
+  scene.add(barTopper);
+
+  state.resolution = res; state.hasData = false;
+  updateInfoBar();
+}
+
+// ============================================================
+// Extract pixels — Canvas 2D primary, OpenCV optional
+// ============================================================
+function extractPixels(canvas) {
+  // Canvas 2D is the primary method — GPU-accelerated, always available
+  const w = canvas.width, h = canvas.height;
+  if (!w || !h) return null;
+  const img = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h);
+  return { data: img.data, mat: null };
+}
+
+// ============================================================
+// Update targets from pixel data
+// ============================================================
+function updateTargets(pixelData) {
+  if (!instancedMesh) return;
+  const res = state.resolution, count = res * res;
+  const maxH = state.heightScale * 12;
+  const minH = 0.03;
+  const data = pixelData.data;
+
+  for (let i = 0; i < count; i++) {
+    const off = i * 4;
+    const r = data[off], g = data[off + 1], b = data[off + 2];
+    let v;
+    switch (state.channel) {
+      case 'red': v = r; break;
+      case 'green': v = g; break;
+      case 'blue': v = b; break;
+      default: v = 0.299 * r + 0.587 * g + 0.114 * b;
+    }
+    targetH[i] = Math.max(minH, (v / 255) * maxH);
+    // Use equalizer heat colors
+    targetC[i] = equalizerColor(targetH[i], maxH);
+  }
+
+  if (pixelData.mat) pixelData.mat.delete();
+
+  // Snap on first data
+  if (!state.hasData) {
+    for (let i = 0; i < count; i++) { currentH[i] = targetH[i]; velocityH[i] = 0; currentC[i].copy(targetC[i]); }
+    applyToMesh();
+    state.hasData = true;
+  }
+}
+
+// ============================================================
+// Apply buffers to InstancedMesh
+// ============================================================
+function applyToMesh() {
+  if (!instancedMesh) return;
+  const res = state.resolution, half = (res - 1) / 2, count = res * res;
+  const maxH = state.heightScale * 12;
+
+  for (let i = 0; i < count; i++) {
+    const col = i % res, row = Math.floor(i / res);
+    const h = Math.max(0.01, currentH[i]);
+    posV.set(col - half, h / 2, row - half);
+    sclV.set(1, Math.max(0.01, h), 1);
+    mat4.compose(posV, quatV.identity(), sclV);
+    instancedMesh.setMatrixAt(i, mat4);
+    // Add emissive based on height
+    const emissiveIntensity = 0.15 + (h / maxH) * 0.6;
+    // We can't set per-instance emissive, but we can set color
+    instancedMesh.setColorAt(i, currentC[i]);
+
+    // Bar topper glow dot
+    posV.set(col - half, h + 0.1, row - half);
+    const dotScale = 0.01 + (h / maxH) * 0.25;
+    sclV.set(dotScale, dotScale, dotScale);
+    mat4.compose(posV, quatV.identity(), sclV);
+    if (barTopper) barTopper.setMatrixAt(i, mat4);
+  }
+  instancedMesh.instanceMatrix.needsUpdate = true;
+  if (instancedMesh.instanceColor) instancedMesh.instanceColor.needsUpdate = true;
+  if (barTopper) barTopper.instanceMatrix.needsUpdate = true;
+}
+
+// ============================================================
+// Spring physics update (equalizer bounce)
+// ============================================================
+function springUpdate(dt) {
+  if (!currentH || !targetH || !state.hasData) return;
+  const dtClamped = Math.min(0.05, dt);
+  const count = state.resolution * state.resolution;
+  let changed = false;
+
+  for (let i = 0; i < count; i++) {
+    const diff = targetH[i] - currentH[i];
+    // Spring force: F = -k * x - d * v
+    const force = SPRING * diff - DAMPING * velocityH[i];
+    velocityH[i] += force * dtClamped;
+    velocityH[i] = THREE.MathUtils.clamp(velocityH[i], -MAX_VEL, MAX_VEL);
+
+    if (Math.abs(diff) > 0.0003 || Math.abs(velocityH[i]) > 0.001) {
+      currentH[i] += velocityH[i] * dtClamped;
+      if (currentH[i] < 0.01) currentH[i] = 0.01;
+      changed = true;
+    } else {
+      currentH[i] = targetH[i];
+      velocityH[i] = 0;
+    }
+
+    // Lerp color
+    if (!currentC[i].equals(targetC[i])) {
+      currentC[i].lerp(targetC[i], dtClamped * 12);
+      changed = true;
+    }
+  }
+  if (changed) applyToMesh();
+}
+
+// ============================================================
+// Process source element → canvas → OpenCV → targets
+// ============================================================
+function processSource(elem, w, h) {
+  const res = state.resolution;
+  procCanvas.width = res; procCanvas.height = res;
+  const size = Math.min(w, h);
+  const sx = (w - size) / 2, sy = (h - size) / 2;
+  procCtx.clearRect(0, 0, res, res);
+  procCtx.drawImage(elem, sx, sy, size, size, 0, 0, res, res);
+
+  // Store original pixel buffer for reset (image mode only)
+  if (state.tab === 'image') {
+    const origData = procCtx.getImageData(0, 0, res, res);
+    state.originalPixelBuffer = new Uint8ClampedArray(origData.data);
+  }
+
+  // Extract and visualize
+  const pixels = extractPixels(procCanvas);
+  if (!pixels) return;
+
+  // Sync filtered canvas
+  filteredCanvas.width = res; filteredCanvas.height = res;
+  filteredCtx.drawImage(procCanvas, 0, 0);
+
+  updateTargets(pixels);
+  hideWelcome();
+  setPipelineStage('render');
+  updateMinimap();
+}
+
+// ============================================================
+// Minimap — source preview + camera view indicator
+// ============================================================
+function updateMinimap() {
+  if (!minimapCanvas) return;
+  const mw = 160, mh = 160;
+  minimapCanvas.width = mw; minimapCanvas.height = mh;
+  minimapCtx.clearRect(0, 0, mw, mh);
+
+  if (!state.hasData) {
+    minimapCtx.fillStyle = '#1a2030';
+    minimapCtx.fillRect(0, 0, mw, mh);
+    minimapCtx.fillStyle = '#4a5568';
+    minimapCtx.font = '12px sans-serif';
+    minimapCtx.textAlign = 'center';
+    minimapCtx.fillText('暂无数据', mw / 2, mh / 2);
+    minimapPanel.classList.add('no-data');
+    return;
+  }
+
+  minimapPanel.classList.remove('no-data');
+
+  // Show current working image from filteredCanvas (synced with procCanvas)
+  minimapCtx.imageSmoothingEnabled = false;
+  const displayCanvas = (filteredCanvas.width > 0) ? filteredCanvas : procCanvas;
+  const srcW = displayCanvas.width || 64, srcH = displayCanvas.height || 64;
+  minimapCtx.drawImage(displayCanvas, 0, 0, srcW, srcH, 0, 0, mw, mh);
+
+  // Draw camera view indicator on top
+  if (camera && controls) {
+    // Project camera position onto XZ plane (top-down)
+    const res = state.resolution;
+    const half = (res - 1) / 2;
+    const camX = camera.position.x;
+    const camZ = camera.position.z;
+    const targetX = controls.target.x;
+    const targetZ = controls.target.z;
+
+    // Map 3D coords to minimap pixels
+    // Grid spans [-half, half] in XZ → [0, mw] in minimap
+    const mapX = (vx) => ((vx + half) / (res - 1)) * mw;
+    const mapZ = (vz) => ((vz + half) / (res - 1)) * mh;
+
+    // Camera position dot
+    const cx = mapX(targetX), cy = mapZ(targetZ);
+    minimapCtx.fillStyle = '#ff6644';
+    minimapCtx.beginPath();
+    minimapCtx.arc(cx, cy, 4, 0, Math.PI * 2);
+    minimapCtx.fill();
+    minimapCtx.strokeStyle = '#fff';
+    minimapCtx.lineWidth = 1.5;
+    minimapCtx.stroke();
+
+    // Direction cone
+    const dx = targetX - camX;
+    const dz = targetZ - camZ;
+    const dist = Math.sqrt(dx * dx + dz * dz);
+    if (dist > 0.1) {
+      const ndx = dx / dist, ndz = dz / dist;
+      const perpX = -ndz * 8, perpZ = ndx * 8;
+      minimapCtx.fillStyle = 'rgba(255,100,60,0.3)';
+      minimapCtx.beginPath();
+      minimapCtx.moveTo(cx, cy);
+      minimapCtx.lineTo(cx + perpX - ndx * 20, cy + perpZ - ndz * 20);
+      minimapCtx.lineTo(cx - perpX - ndx * 20, cy - perpZ - ndz * 20);
+      minimapCtx.closePath();
+      minimapCtx.fill();
+    }
+  }
+}
+
+// Minimap toggle
+minimapPanel.querySelector('.minimap-header').addEventListener('click', () => {
+  minimapPanel.classList.toggle('collapsed');
+});
+
+// Update minimap header
+function updateMinimapHeader() {
+  const headerSpan = minimapPanel.querySelector('.minimap-header span');
+  if (state.tab === 'image') {
+    const logCount = state.operationLogs.image.length;
+    const hasFilter = logCount > 0 && state.operationLogs.image.some(e => e.action === '图像处理');
+    headerSpan.textContent = hasFilter ? '📺 处理后画面' : '📺 源画面';
+  } else {
+    headerSpan.textContent = '📺 实时画面';
+  }
+}
+
+function resetToOriginal() {
+  if (state.tab !== 'image' || !state.originalPixelBuffer || !state.currentImage) return;
+
+  const res = state.resolution;
+  // Restore original pixels to procCanvas
+  const origData = new ImageData(state.originalPixelBuffer, res, res);
+  procCtx.putImageData(origData, 0, 0);
+
+  // Sync filtered canvas
+  filteredCanvas.width = res; filteredCanvas.height = res;
+  filteredCtx.putImageData(origData, 0, 0);
+
+  // Update 3D visualization
+  const pixels = extractPixels(procCanvas);
+  if (pixels) {
+    const count = res * res;
+    const maxH = state.heightScale * 12;
+    const minH = 0.03;
+    const data = pixels.data;
+    for (let i = 0; i < count; i++) {
+      const off = i * 4;
+      const r = data[off], g = data[off + 1], b = data[off + 2];
+      let v;
+      switch (state.channel) {
+        case 'red': v = r; break;
+        case 'green': v = g; break;
+        case 'blue': v = b; break;
+        default: v = 0.299 * r + 0.587 * g + 0.114 * b;
+      }
+      targetH[i] = Math.max(minH, (v / 255) * maxH);
+      targetC[i] = equalizerColor(targetH[i], maxH);
+      currentH[i] = targetH[i];
+      velocityH[i] = 0;
+      currentC[i].copy(targetC[i]);
+    }
+    applyToMesh();
+  }
+
+  updateMinimap();
+  updateMinimapHeader();
+  addLog('图像处理', '还原原始图像');
+}
+
+// ============================================================
+// Operation Log System
+// ============================================================
+function addLog(action, detail) {
+  const now = new Date();
+  const time = String(now.getHours()).padStart(2,'0') + ':' +
+               String(now.getMinutes()).padStart(2,'0') + ':' +
+               String(now.getSeconds()).padStart(2,'0');
+
+  // Use current tab's log, fallback to image
+  const logType = ['image','camera','video'].includes(state.tab) ? state.tab : 'image';
+  state.operationLogs[logType].push({ time, action, detail, type: logType });
+
+  // Trim to last 200 entries
+  if (state.operationLogs[logType].length > 200) {
+    state.operationLogs[logType] = state.operationLogs[logType].slice(-200);
+  }
+
+  // Update log display if visible
+  const logContainer = document.getElementById('log-display');
+  if (logContainer) renderLogDisplay(logContainer, logType);
+}
+
+function clearLog() {
+  const logType = ['image','camera','video'].includes(state.tab) ? state.tab : 'image';
+  state.operationLogs[logType] = [];
+  const logContainer = document.getElementById('log-display');
+  if (logContainer) renderLogDisplay(logContainer, logType);
+  toast('日志已清除');
+}
+
+function downloadLog() {
+  const logType = ['image','camera','video'].includes(state.tab) ? state.tab : 'image';
+  const logs = state.operationLogs[logType];
+  const tabNames = { image: '图片', camera: '摄像头', video: '视频' };
+
+  let content = `PixelViz 操作日志 — ${tabNames[logType]}模式\n`;
+  content += `导出时间: ${new Date().toLocaleString()}\n`;
+  content += `${'─'.repeat(50)}\n`;
+  for (const entry of logs) {
+    content += `[${entry.time}] ${entry.action}: ${entry.detail}\n`;
+  }
+
+  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `pixelviz-log-${logType}-${new Date().toISOString().slice(0,10)}.txt`;
+  a.click();
+  URL.revokeObjectURL(url);
+  toast('日志已下载');
+}
+
+function renderLogDisplay(container, logType) {
+  const logs = state.operationLogs[logType];
+  if (logs.length === 0) {
+    container.innerHTML = '<div style="color:var(--text3);font-size:10px;text-align:center;padding:12px">暂无操作记录</div>';
+    return;
+  }
+  // Show last 30 entries, newest first
+  const recent = logs.slice(-30).reverse();
+  container.innerHTML = recent.map(e =>
+    `<div style="font-size:10px;padding:3px 0;border-bottom:1px solid rgba(255,255,255,0.03);display:flex;gap:6px">
+      <span style="color:var(--text3);white-space:nowrap;font-variant-numeric:tabular-nums">${e.time}</span>
+      <span style="color:var(--accent);white-space:nowrap">${e.action}</span>
+      <span style="color:var(--text2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${e.detail}</span>
+    </div>`
+  ).join('');
+}
+
+// ============================================================
+// Python (Pyodide) Execution Engine
+// ============================================================
+let pyodide = null;
+
+async function initPyodide() {
+  if (pyodide) return true;
+  if (state.pyodideLoading) {
+    // Wait for existing init
+    let attempts = 0;
+    while (!pyodide && state.pyodideLoading && attempts < 300) {
+      await new Promise(r => setTimeout(r, 200));
+      attempts++;
+    }
+    return pyodide !== null;
+  }
+
+  state.pyodideLoading = true;
+  const badge = document.getElementById('py-status-badge');
+  if (badge) { badge.className = 'py-status loading'; badge.textContent = '⏳ 加载 Pyodide…'; }
+
+  try {
+    pyodide = await loadPyodide({ indexURL: 'https://cdn.jsdelivr.net/pyodide/v0.26.1/full/' });
+    if (badge) badge.textContent = '⏳ 加载 numpy…';
+
+    // Load numpy
+    await pyodide.loadPackage(['numpy']);
+    state.pythonPackages = ['numpy'];
+
+    // Install opencv-python if available
+    try {
+      await pyodide.loadPackage(['opencv-python']);
+      state.pythonPackages.push('opencv-python');
+    } catch (e) {
+      console.log('opencv-python not available, using numpy only');
+    }
+
+    state.pyodideReady = true;
+    state.pyodideLoading = false;
+
+    const pkgNames = state.pythonPackages.join(', ');
+    if (badge) { badge.className = 'py-status ready'; badge.textContent = '🐍 Python 就绪 (' + pkgNames + ')'; }
+
+    console.log('Pyodide ready with packages:', state.pythonPackages);
+    return true;
+  } catch (e) {
+    state.pyodideLoading = false;
+    if (badge) { badge.className = 'py-status off'; badge.textContent = '❌ 加载失败: ' + e.message.slice(0, 40); }
+    console.error('Pyodide init failed:', e);
+    return false;
+  }
+}
+
+async function executePythonCode() {
+  if (state.tab !== 'image' || !state.currentImage) {
+    toast('请先在图片模式下导入图片', 'error');
+    return;
+  }
+
+  const editor = document.getElementById('python-editor');
+  const output = document.getElementById('python-output');
+  const code = editor ? editor.value.trim() : '';
+  if (!code) { toast('请输入 Python 代码', 'error'); return; }
+
+  // Init Pyodide if needed (normally already preloaded)
+  if (!pyodide) {
+    if (output) { output.style.display = 'block'; output.className = 'code-output'; output.textContent = '⏳ 初始化 Python 环境…'; }
+    const ok = await initPyodide();
+    if (!ok) { toast('Pyodide 初始化失败', 'error'); return; }
+    renderSidebar();
+    const newEditor = document.getElementById('python-editor');
+    if (newEditor) newEditor.value = code;
+  }
+
+  if (output) { output.style.display = 'block'; output.className = 'code-output'; output.textContent = '执行中…'; }
+
+  const res = state.resolution;
+
+  try {
+    // --- Setup Python environment ---
+    // Always import numpy
+    pyodide.runPython('import numpy as np');
+
+    // Import cv2 if available
+    if (state.pythonPackages.includes('opencv-python')) {
+      pyodide.runPython('import cv2');
+    }
+
+    // Provide image_bytes to Python if available
+    if (state.imageBytes) {
+      pyodide.globals.set('_js_bytes', pyodide.toPy(state.imageBytes));
+      pyodide.runPython('image_bytes = bytes(_js_bytes); del _js_bytes');
+      pyodide.globals.set('image_name', state.imageName);
+    }
+
+    // --- Execute user code ---
+    const startTime = performance.now();
+    await pyodide.runPythonAsync(code);
+    const elapsed = (performance.now() - startTime).toFixed(0);
+
+    // --- Get result ---
+    // User must assign output to `result` as an RGBA numpy array
+    const resultImg = pyodide.globals.get('result');
+    if (!resultImg) {
+      throw new Error('变量 result 未定义 — 请在代码中将处理结果赋值给 result 变量\n  示例: result = img');
+    }
+
+    // Convert to numpy to check shape
+    const npResult = pyodide.runPython('np.asarray(result, dtype=np.uint8)');
+    const shape = npResult.shape.toJs();
+
+    // Must be H×W×4 RGBA
+    if (shape.length !== 3 || shape[2] !== 4) {
+      throw new Error(`result 形状需为 (H,W,4) RGBA，当前: (${shape.join(',')})`);
+    }
+
+    // Resize to grid resolution if needed
+    const h = shape[0], w = shape[1];
+    if (h !== res || w !== res) {
+      pyodide.runPython(`
+import cv2
+_resized = cv2.resize(result, (${res}, ${res}), interpolation=cv2.INTER_NEAREST)
+      `);
+    } else {
+      pyodide.runPython('_resized = result');
+    }
+
+    // Convert to flat Uint8Array
+    const flat = pyodide.runPython('_resized.reshape(-1).tobytes()');
+    const clamped = new Uint8ClampedArray(flat);
+
+    // Write to procCanvas
+    const newImgData = new ImageData(clamped, res, res);
+    procCtx.putImageData(newImgData, 0, 0);
+
+    // Sync filtered canvas
+    filteredCanvas.width = res; filteredCanvas.height = res;
+    filteredCtx.putImageData(newImgData, 0, 0);
+
+    // Update 3D visualization
+    const pixels = extractPixels(procCanvas);
+    if (pixels) {
+      const count = res * res;
+      const maxH = state.heightScale * 12;
+      const minH = 0.03;
+      const data = pixels.data;
+      for (let i = 0; i < count; i++) {
+        const off = i * 4;
+        const r = data[off], g = data[off + 1], b = data[off + 2];
+        let v;
+        switch (state.channel) {
+          case 'red': v = r; break;
+          case 'green': v = g; break;
+          case 'blue': v = b; break;
+          default: v = 0.299 * r + 0.587 * g + 0.114 * b;
+        }
+        targetH[i] = Math.max(minH, (v / 255) * maxH);
+        targetC[i] = equalizerColor(targetH[i], maxH);
+        currentH[i] = targetH[i]; velocityH[i] = 0;
+        currentC[i].copy(targetC[i]);
+      }
+      applyToMesh();
+    }
+
+    updateMinimap();
+    updateMinimapHeader();
+
+    if (output) {
+      output.className = 'code-output success';
+      output.textContent = `✓ 完成 (${elapsed}ms) — 结果已可视化，尺寸 ${h}×${w}`;
+    }
+
+    const codePreview = code.split('\n').slice(0, 3).map(l => l.trim()).filter(Boolean).join('; ');
+    addLog('Python 处理', codePreview.slice(0, 60) + (codePreview.length > 60 ? '…' : ''));
+
+  } catch (e) {
+    console.error('Python error:', e);
+    if (output) {
+      output.className = 'code-output error';
+      output.textContent = '✗ ' + (e.message || String(e));
+    }
+    toast('Python 执行出错', 'error');
+  }
+}
+
+// ============================================================
+// Learning Resources
+// ============================================================
+const learningResources = [
+  {
+    id: 'pipeline',
+    title: '🐍 代码管线说明',
+    content: `<p><b>输入变量：</b></p>
+<ul>
+  <li><code>image_bytes</code> — 原始图片文件字节 (<code>bytes</code>)</li>
+  <li><code>image_name</code> — 原始文件名 (<code>str</code>)</li>
+</ul>
+<p><b>可用模块：</b></p>
+<ul>
+  <li><code>import cv2, numpy as np</code> — 自动可用</li>
+</ul>
+<p><b>输出：</b>将处理结果赋给 <code>result</code> (RGBA格式 numpy数组)，点击"🎯 可视化"即可。</p>
+<p><b>标准读取模板：</b></p>
+<pre>raw = np.frombuffer(image_bytes, np.uint8)
+img = cv2.imdecode(raw, cv2.IMREAD_COLOR)
+img = cv2.cvtColor(img, cv2.COLOR_BGR2RGBA)
+# ...你的处理代码...
+result = img</pre>`
+  },
+  {
+    id: 'morphology',
+    title: '🔲 形态学滤波',
+    content: `<p><b>腐蚀 (Erode)：</b></p>
+<pre>kernel = np.ones((5,5), np.uint8)
+img[:,:,:3] = cv2.erode(img[:,:,:3], kernel, iterations=1)
+result = img</pre>
+<p><b>膨胀 (Dilate)：</b></p>
+<pre>kernel = np.ones((5,5), np.uint8)
+img[:,:,:3] = cv2.dilate(img[:,:,:3], kernel, iterations=1)
+result = img</pre>
+<p><b>开运算 (Open)：</b>先腐蚀后膨胀 — 去噪点</p>
+<pre>kernel = np.ones((5,5), np.uint8)
+img[:,:,:3] = cv2.morphologyEx(img[:,:,:3], cv2.MORPH_OPEN, kernel)
+result = img</pre>
+<p><b>闭运算 (Close)：</b>先膨胀后腐蚀 — 填孔洞</p>
+<pre>kernel = np.ones((5,5), np.uint8)
+img[:,:,:3] = cv2.morphologyEx(img[:,:,:3], cv2.MORPH_CLOSE, kernel)
+result = img</pre>
+<p><b>梯度 (Gradient)：</b>膨胀-腐蚀 — 边缘提取</p>
+<pre>kernel = np.ones((3,3), np.uint8)
+img[:,:,:3] = cv2.morphologyEx(img[:,:,:3], cv2.MORPH_GRADIENT, kernel)
+result = img</pre>`
+  },
+  {
+    id: 'augment',
+    title: '📐 数据增强',
+    content: `<p><b>水平翻转：</b></p>
+<pre>img = cv2.flip(img, 1); result = img</pre>
+<p><b>垂直翻转：</b></p>
+<pre>img = cv2.flip(img, 0); result = img</pre>
+<p><b>旋转 90°：</b></p>
+<pre>img = cv2.rotate(img, cv2.ROTATE_90_CLOCKWISE); result = img</pre>
+<p><b>随机裁剪 + 缩放：</b></p>
+<pre>h, w = img.shape[:2]
+# 随机裁剪 80% 区域
+crop_h, crop_w = int(h*0.8), int(w*0.8)
+y0, x0 = np.random.randint(0, h-crop_h), np.random.randint(0, w-crop_w)
+cropped = img[y0:y0+crop_h, x0:x0+crop_w]
+img = cv2.resize(cropped, (w, h))
+result = img</pre>
+<p><b>亮度/对比度调整：</b></p>
+<pre>alpha = 1.5  # 对比度 (>1增强, <1减弱)
+beta = 30    # 亮度 (-255~255)
+img[:,:,:3] = np.clip(alpha * img[:,:,:3].astype(np.int32) + beta, 0, 255).astype(np.uint8)
+result = img</pre>`
+  },
+  {
+    id: 'filters',
+    title: '🔍 滤波与边缘检测',
+    content: `<p><b>高斯模糊：</b></p>
+<pre>img[:,:,:3] = cv2.GaussianBlur(img[:,:,:3], (7,7), 2)
+result = img</pre>
+<p><b>中值滤波：</b></p>
+<pre>img[:,:,:3] = cv2.medianBlur(img[:,:,:3], 5)
+result = img</pre>
+<p><b>双边滤波 (保边)：</b></p>
+<pre>img[:,:,:3] = cv2.bilateralFilter(img[:,:,:3], 9, 75, 75)
+result = img</pre>
+<p><b>Canny 边缘检测：</b></p>
+<pre>gray = cv2.cvtColor(img[:,:,:3], cv2.COLOR_RGBA2GRAY)
+edges = cv2.Canny(gray, 80, 200)
+img[:,:,0] = img[:,:,1] = img[:,:,2] = edges
+result = img</pre>
+<p><b>Sobel 梯度：</b></p>
+<pre>gray = cv2.cvtColor(img[:,:,:3], cv2.COLOR_RGBA2GRAY)
+sobel_x = cv2.Sobel(gray, cv2.CV_64F, 1, 0, ksize=3)
+sobel_y = cv2.Sobel(gray, cv2.CV_64F, 0, 1, ksize=3)
+mag = np.sqrt(sobel_x**2 + sobel_y**2)
+mag = np.clip(mag, 0, 255).astype(np.uint8)
+img[:,:,0] = img[:,:,1] = img[:,:,2] = mag
+result = img</pre>`
+  },
+  {
+    id: 'color',
+    title: '🎨 色彩与阈值',
+    content: `<p><b>灰度化：</b></p>
+<pre>gray = cv2.cvtColor(img[:,:,:3], cv2.COLOR_RGBA2GRAY)
+img[:,:,0] = img[:,:,1] = img[:,:,2] = gray
+result = img</pre>
+<p><b>自适应阈值二值化：</b></p>
+<pre>gray = cv2.cvtColor(img[:,:,:3], cv2.COLOR_RGBA2GRAY)
+bw = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 11, 2)
+img[:,:,0] = img[:,:,1] = img[:,:,2] = bw
+result = img</pre>
+<p><b>Otsu 二值化：</b></p>
+<pre>gray = cv2.cvtColor(img[:,:,:3], cv2.COLOR_RGBA2GRAY)
+_, bw = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+img[:,:,0] = img[:,:,1] = img[:,:,2] = bw
+result = img</pre>
+<p><b>HSV 色相偏移：</b></p>
+<pre>hsv = cv2.cvtColor(img[:,:,:3], cv2.COLOR_RGB2HSV).astype(np.float32)
+hsv[:,:,0] = (hsv[:,:,0] + 60) % 180
+img[:,:,:3] = cv2.cvtColor(hsv.astype(np.uint8), cv2.COLOR_HSV2RGB)
+result = img</pre>`
+  },
+];
+
+function renderLearningPanel() {
+  let h = `<hr><div class="sec"><div class="sec-label">📚 学习资料</div>
+    <div class="sec-desc">点击展开查看示例代码，可复制到上方 Python 编辑器中执行</div>`;
+  for (const res of learningResources) {
+    h += `<div class="learn-item" style="border:1px solid var(--border);border-radius:var(--radius-sm);margin-top:6px;overflow:hidden">
+      <div class="learn-header" data-learn="${res.id}" style="padding:8px 10px;cursor:pointer;font-size:11px;font-weight:600;color:var(--text2);display:flex;justify-content:space-between;align-items:center;background:var(--surface2);user-select:none">
+        ${res.title}
+        <span class="learn-arrow" style="font-size:10px;transition:transform 0.2s">▶</span>
+      </div>
+      <div class="learn-body" id="learn-${res.id}" style="display:none;padding:10px;font-size:11px;line-height:1.7;color:var(--text2);max-height:300px;overflow-y:auto">
+        ${res.content}
+      </div>
+    </div>`;
+  }
+  h += `<div class="sec-desc" style="margin-top:8px;font-size:10px">💡 更多内容可通过上传 JSON 文件扩展</div></div>`;
+  return h;
+}
+
+// ============================================================
+// Pipeline stage display
+// ============================================================
+function setPipelineStage(stage) {
+  state.pipelineStage = stage;
+  const stages = { idle: '等待数据', upload: '📥 接收数据', process: '⚙️ 处理中', render: '🎯 渲染中' };
+  pipelineStatus.textContent = stages[stage] || stage;
+}
+
+// ============================================================
+// PHASE 1: Image
+// ============================================================
+function loadImage(file) {
+  if (!file || !file.type.startsWith('image/')) { toast('请选择图片文件', 'error'); return; }
+  stopLiveSources();
+  setPipelineStage('upload');
+  setStatus('', '加载图片…');
+
+  const reader = new FileReader();
+  reader.onload = e => {
+    const img = new Image();
+    img.onload = () => {
+      state.currentImage = img; state.tab = 'image';
+      setPipelineStage('process');
+      processSource(img, img.naturalWidth, img.naturalHeight);
+      setStatus('ready', '图片就绪');
+      updateMinimapHeader();
+      switchTab('image');
+      toast('✅ 图片已加载');
+      addLog('导入图像', `${file.name || '图片'} (${img.naturalWidth}×${img.naturalHeight})`);
+      // Store raw bytes for Python
+      state.imageName = file.name || 'image';
+      const fr2 = new FileReader();
+      fr2.onload = () => { state.imageBytes = new Uint8Array(fr2.result); };
+      fr2.readAsArrayBuffer(file);
+    };
+    img.onerror = () => { toast('图片加载失败', 'error'); setStatus('', '就绪'); setPipelineStage('idle'); };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+// ============================================================
+// PHASE 2: Camera (with device selection)
+// ============================================================
+async function startCamera(deviceId) {
+  if (state.cameraActive) return;
+  stopLiveSources();
+  setPipelineStage('upload');
+  setStatus('', '启动摄像头…');
+
+  try {
+    const constraints = {
+      video: { width: { ideal: 640 }, height: { ideal: 640 }, ...(deviceId ? { deviceId: { exact: deviceId } } : {}) },
+      audio: false
+    };
+    const stream = await navigator.mediaDevices.getUserMedia(constraints);
+    hiddenVideo.srcObject = stream;
+    await hiddenVideo.play();
+    state.cameraActive = true; state.tab = 'camera';
+    if (deviceId) state.cameraDeviceId = deviceId;
+    setPipelineStage('process');
+    setStatus('live', '摄像头 ● LIVE');
+    switchTab('camera'); hideWelcome();
+    toast('📹 摄像头已启动');
+    const camLabel = (state.cameraList.find(c => c.deviceId === (deviceId || state.cameraDeviceId)) || {}).label || '默认设备';
+    addLog('启动摄像头', camLabel);
+    renderSidebar();
+  } catch (err) {
+    const msgs = { NotAllowedError: '摄像头权限被拒绝', NotFoundError: '未找到摄像头', NotReadableError: '摄像头被占用', OverconstrainedError: '所选摄像头不可用' };
+    toast(msgs[err.name] || '无法打开摄像头', 'error');
+    setStatus('', '就绪'); setPipelineStage('idle');
+  }
+}
+
+function stopCamera() {
+  if (!state.cameraActive) return;
+  if (hiddenVideo.srcObject) { hiddenVideo.srcObject.getTracks().forEach(t => t.stop()); hiddenVideo.srcObject = null; }
+  state.cameraActive = false;
+  setStatus('', '摄像头已关闭');
+  addLog('关闭摄像头', '');
+  setPipelineStage('idle');
+}
+
+// ============================================================
+// PHASE 3: Video file
+// ============================================================
+function loadVideo(file) {
+  if (!file || !file.type.startsWith('video/')) { toast('请选择视频文件', 'error'); return; }
+  stopLiveSources();
+  setPipelineStage('upload');
+  setStatus('', '加载视频…');
+
+  if (hiddenVideo.src && hiddenVideo.src.startsWith('blob:')) { URL.revokeObjectURL(hiddenVideo.src); hiddenVideo.src = ''; }
+
+  const url = URL.createObjectURL(file);
+  hiddenVideo.src = url; hiddenVideo.loop = true;
+  state.videoLoaded = false; state.videoPlaying = false; state.tab = 'video';
+  switchTab('video');
+
+  hiddenVideo.onloadedmetadata = () => {
+    state.videoLoaded = true; state.videoPlaying = true;
+    setPipelineStage('process');
+    setStatus('live', '视频 ● LIVE');
+    hideWelcome();
+    hiddenVideo.play().catch(() => toast('播放失败', 'error'));
+    toast('🎬 视频已加载');
+    addLog('导入视频', `${file.name || '视频'} (${Math.round(hiddenVideo.duration)}s)`);
+    renderSidebar();
+  };
+  hiddenVideo.onerror = () => { toast('视频加载失败', 'error'); setStatus('', '就绪'); setPipelineStage('idle'); };
+}
+
+function toggleVideo() {
+  if (!state.videoLoaded) return;
+  if (hiddenVideo.paused) { hiddenVideo.play(); state.videoPlaying = true; setStatus('live', '视频 ● LIVE'); }
+  else { hiddenVideo.pause(); state.videoPlaying = false; setStatus('', '视频暂停'); }
+  renderSidebar();
+}
+
+function seekVideo(pct) {
+  if (!state.videoLoaded || !hiddenVideo.duration) return;
+  hiddenVideo.currentTime = (pct / 100) * hiddenVideo.duration;
+}
+
+function stopLiveSources() {
+  if (state.cameraActive) stopCamera();
+  if (state.videoLoaded) {
+    hiddenVideo.pause(); state.videoPlaying = false;
+    if (hiddenVideo.src && hiddenVideo.src.startsWith('blob:')) { URL.revokeObjectURL(hiddenVideo.src); hiddenVideo.src = ''; }
+    state.videoLoaded = false;
+  }
+}
+
+// ============================================================
+// Reprocess (for channel/scale changes on static image)
+// ============================================================
+function reprocess() {
+  if (state.tab === 'image' && state.currentImage) {
+    setPipelineStage('process');
+    processSource(state.currentImage, state.currentImage.naturalWidth, state.currentImage.naturalHeight);
+  }
+}
+
+// ============================================================
+// Sidebar Renderer
+// ============================================================
+function switchTab(tab) {
+  state.tab = tab;
+  document.querySelectorAll('.sidebar-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  renderSidebar();
+}
+
+function renderSidebar() {
+  const t = state.tab;
+  let h = '';
+
+  // Common controls
+  h += `<div class="sec"><div class="sec-label">🎨 可视化通道</div>
+    <div class="channel-row">
+      <button class="channel-btn${state.channel==='luminance'?' active':''}" data-ch="luminance">灰度</button>
+      <button class="channel-btn${state.channel==='red'?' active':''}" data-ch="red">🔴 R</button>
+      <button class="channel-btn${state.channel==='green'?' active':''}" data-ch="green">🟢 G</button>
+      <button class="channel-btn${state.channel==='blue'?' active':''}" data-ch="blue">🔵 B</button>
+    </div>
+  </div>`;
+
+  h += `<div class="sec"><div class="slider-row"><span class="sec-label" style="margin:0">网格精度</span><span class="slider-val">${state.resolution}</span></div>
+    <input type="range" id="res-slider" min="24" max="120" value="${state.resolution}" step="4"></div>`;
+
+  h += `<div class="sec"><div class="slider-row"><span class="sec-label" style="margin:0">高度缩放</span><span class="slider-val">${state.heightScale.toFixed(1)}</span></div>
+    <input type="range" id="scale-slider" min="0.3" max="4" value="${state.heightScale}" step="0.1"></div>`;
+
+  h += `<div class="sec"><div class="toggle-row">
+    <span class="toggle-label">🔄 自动旋转</span>
+    <label class="toggle"><input type="checkbox" id="rot-toggle"${state.autoRotate?' checked':''}><span class="toggle-track"></span><span class="toggle-thumb"></span></label>
+  </div></div>`;
+
+  h += `<button class="btn btn-xs" id="reset-btn">🔄 重置视角</button>`;
+
+  // Color key
+  h += `<div class="sec"><div class="sec-label">🎨 高度颜色映射</div>
+    <div class="color-key"><span style="background:#1a44aa"></span><span style="background:#1a88cc"></span><span style="background:#22aa88"></span><span style="background:#88cc22"></span><span style="background:#ffaa22"></span><span style="background:#ff4422"></span></div>
+    <div class="sec-desc">低 → 高 (冷色 → 暖色)</div>
+  </div>`;
+
+  h += '<hr>';
+
+  // Pipeline indicator
+  h += `<div class="sec"><div class="sec-label">📡 数据管线</div>
+    <div class="pipeline">
+      <span class="pipeline-item${state.pipelineStage==='upload'?' active':(state.hasData?' done':'')}"><span class="dot"></span>上传</span>
+      <span class="pipeline-sep">→</span>
+      <span class="pipeline-item${state.pipelineStage==='process'?' active':(state.hasData?' done':'')}"><span class="dot"></span>处理</span>
+      <span class="pipeline-sep">→</span>
+      <span class="pipeline-item${state.pipelineStage==='render'?' active':''}"><span class="dot"></span>渲染</span>
+    </div>
+  </div>`;
+
+  h += '<hr>';
+
+  // Tab-specific
+  if (t === 'image') {
+    h += `<div class="sec"><div class="sec-label">📷 上传图片</div>
+      <div class="upload-zone" id="img-drop"><div class="upload-zone-icon">📁</div><div class="upload-zone-text">点击或拖拽图片到窗口</div></div>
+      <button class="btn btn-primary" id="img-btn">选择图片文件</button>
+      ${state.currentImage?'<div class="sec-desc">✅ 已加载</div>':''}
+    </div>`;
+
+    // Advanced: Python code editor
+    const pyPkgNames = state.pythonPackages.join(', ') || '加载中…';
+    const pyStatus = state.pyodideReady ? 'ready' : (state.pyodideLoading ? 'loading' : 'off');
+    const pyStatusText = state.pyodideReady
+      ? '🐍 就绪 (' + pyPkgNames + ')'
+      : (state.pyodideLoading ? '⏳ 初始化中…' : '⏳ 后台加载中…');
+
+    const fname = state.imageName || 'image.png';
+    const defaultCode = state.currentImage
+      ? `# 可用变量: image_bytes (原始图片字节), image_name = "${fname}"
+# 可用模块: np (numpy), cv2 (OpenCV)
+# 处理完成后赋值给 result (RGBA格式 numpy数组) 即可可视化
+#
+import cv2, numpy as np
+
+# 1. 读取上传的图片
+raw = np.frombuffer(image_bytes, np.uint8)
+img = cv2.imdecode(raw, cv2.IMREAD_COLOR)
+img = cv2.cvtColor(img, cv2.COLOR_BGR2RGBA)
+
+# 2. 在这里写处理代码 ↓↓↓
+# img = cv2.GaussianBlur(img, (7,7), 2)
+# img = 255 - img          # 反色
+# img[:,:,0] = 0           # 移除红通道
+
+# 3. 输出结果
+result = img
+`
+      : `# 请先在 🖼 图片标签页导入一张图片
+# 导入后可编写完整 Python 处理管线
+#   image_bytes → 你的代码 → result → 3D 可视化`;
+
+    h += `<hr><div class="sec"><div class="sec-label">🔧 高级功能 — Python 代码处理
+      <span class="py-status ${pyStatus}" style="margin-left:6px" id="py-status-badge">${pyStatusText}</span>
+    </div>
+    <div class="sec-desc">完整的 Python 图像处理管线：读取图片 → 处理 → 可视化。<br>使用 <code>image_bytes</code> 读取原始文件，结果赋给 <code>result</code>。</div>
+    <textarea class="code-editor" id="python-editor" placeholder="# 导入图片后编写 Python 代码..." spellcheck="false">${defaultCode}</textarea>
+    <div id="python-output" class="code-output" style="display:none"></div>
+    <div style="display:flex;gap:6px">
+      <button class="btn btn-primary" id="run-python-btn" style="flex:1"${!state.currentImage?' disabled':''}>🎯 可视化</button>
+      <button class="btn" id="reset-python-btn" style="flex:1"${!state.currentImage?' disabled':''}>↩ 还原原始</button>
+    </div>
+    <div class="sec-desc" style="font-size:9px;margin-top:4px">Python 3.12 (Pyodide WASM) · 首次需 ~15MB 加载（后台预加载）<br>完整控制：读取 → 处理 → result → 3D 可视化</div>
+    </div>`;
+  }
+
+  if (t === 'camera') {
+    const hasCameras = state.cameraList.length > 0;
+    const camOpts = hasCameras
+      ? state.cameraList.map((c, i) => `<option value="${c.deviceId}"${c.deviceId===state.cameraDeviceId?' selected':''}>${c.label || '摄像头 '+(i+1)}</option>`).join('')
+      : '<option>正在枚举…</option>';
+
+    h += `<div class="sec"><div class="sec-label">📹 摄像头选择</div>
+      <select class="custom-select" id="cam-select">${camOpts}</select>
+      ${state.cameraActive
+        ? '<button class="btn btn-danger" id="cam-stop">⏹ 关闭摄像头</button><div class="sec-desc">🔴 LIVE — 实时渲染中</div>'
+        : '<button class="btn btn-primary" id="cam-start">📹 打开摄像头</button>'}
+      <div class="sec-desc">选择摄像头设备后点击启动</div>
+    </div>`;
+  }
+
+  if (t === 'video') {
+    h += `<div class="sec"><div class="sec-label">🎬 上传视频</div>
+      <div class="upload-zone" id="vid-drop"><div class="upload-zone-icon">🎞</div><div class="upload-zone-text">点击或拖拽视频文件</div></div>
+      <button class="btn btn-primary" id="vid-btn">选择视频文件</button>
+    </div>`;
+
+    if (state.videoLoaded) {
+      const pct = hiddenVideo.duration ? (hiddenVideo.currentTime / hiddenVideo.duration * 100) : 0;
+      h += `<div class="sec"><div class="sec-label">▶ 播放控制</div>
+        <div class="video-ctrl">
+          <button class="btn btn-xs" id="vid-play">${state.videoPlaying?'⏸ 暂停':'▶ 播放'}</button>
+          <div class="video-progress" id="vid-prog"><div class="video-progress-fill" style="width:${pct}%"></div></div>
+          <span class="video-time">${fmtTime(hiddenVideo.currentTime)}/${fmtTime(hiddenVideo.duration||0)}</span>
+        </div>
+      </div>`;
+    }
+  }
+
+  // --- Learning resources (image tab only) ---
+  if (t === 'image') {
+    h += renderLearningPanel();
+  }
+
+  // --- Shared operation log panel (visible on all tabs) ---
+  h += renderLogPanel(t);
+
+  sidebarBody.innerHTML = h;
+  bindSidebarEvents();
+}
+
+function renderLogPanel(tabType) {
+  const logs = state.operationLogs[tabType] || [];
+  const logCount = logs.length;
+  const tabNames = { image: '图片', camera: '摄像头', video: '视频' };
+  let h = `<hr><div class="sec"><div class="sec-label">📋 操作日志 <span style="color:var(--text3);font-weight:400">(${logCount}) — ${tabNames[tabType]||tabType}模式</span></div>
+    <div id="log-display" style="max-height:130px;overflow-y:auto;font-variant-numeric:tabular-nums">`;
+  if (logs.length === 0) {
+    h += `<div style="color:var(--text3);font-size:10px;text-align:center;padding:10px">暂无操作记录</div>`;
+  } else {
+    const recent = logs.slice(-30).reverse();
+    h += recent.map(e =>
+      `<div style="font-size:10px;padding:3px 0;border-bottom:1px solid rgba(255,255,255,0.03);display:flex;gap:6px">
+        <span style="color:var(--text3);white-space:nowrap">${e.time}</span>
+        <span style="color:var(--accent);white-space:nowrap">${e.action}</span>
+        <span style="color:var(--text2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${e.detail}</span>
+      </div>`
+    ).join('');
+  }
+  h += `</div>
+    <div style="display:flex;gap:6px">
+      <button class="btn btn-xs" id="clear-log-btn" style="flex:1">🗑 清除日志</button>
+      <button class="btn btn-xs" id="download-log-btn" style="flex:1">📥 下载日志</button>
+    </div>
+  </div>`;
+  return h;
+}
+
+function fmtTime(s) { const m = Math.floor(s / 60), sec = Math.floor(s % 60); return m + ':' + String(sec).padStart(2, '0'); }
+
+function bindSidebarEvents() {
+  // Channel
+  sidebarBody.querySelectorAll('.channel-btn').forEach(b => b.addEventListener('click', () => {
+    state.channel = b.dataset.ch; updateInfoBar(); reprocess(); renderSidebar();
+  }));
+
+  // Resolution
+  const rs = sidebarBody.querySelector('#res-slider');
+  if (rs) {
+    rs.addEventListener('input', () => { sidebarBody.querySelectorAll('.slider-val')[0].textContent = rs.value; });
+    rs.addEventListener('change', () => {
+      const v = parseInt(rs.value);
+      createGrid(v); updateInfoBar();
+      if (state.tab === 'image' && state.currentImage) reprocess();
+      renderSidebar();
+    });
+  }
+
+  // Scale
+  const ss = sidebarBody.querySelector('#scale-slider');
+  if (ss) {
+    ss.addEventListener('input', () => {
+      state.heightScale = parseFloat(ss.value);
+      sidebarBody.querySelectorAll('.slider-val')[1].textContent = state.heightScale.toFixed(1);
+      updateInfoBar();
+    });
+    ss.addEventListener('change', () => { reprocess(); renderSidebar(); });
+  }
+
+  // Rotate toggle
+  const rt = sidebarBody.querySelector('#rot-toggle');
+  if (rt) rt.addEventListener('change', () => { state.autoRotate = rt.checked; if (controls) controls.autoRotate = state.autoRotate; });
+
+  // Reset camera
+  const rb = sidebarBody.querySelector('#reset-btn');
+  if (rb) rb.addEventListener('click', () => { if (controls) { controls.target.set(0, 2, 0); camera.position.set(55, 42, 58); controls.update(); } });
+
+  // Log buttons (shared)
+  sidebarBody.querySelector('#clear-log-btn')?.addEventListener('click', () => { clearLog(); renderSidebar(); });
+  sidebarBody.querySelector('#download-log-btn')?.addEventListener('click', () => { downloadLog(); });
+
+  // Learning panel accordion
+  sidebarBody.querySelectorAll('.learn-header').forEach(header => {
+    header.addEventListener('click', () => {
+      const id = header.dataset.learn;
+      const body = document.getElementById('learn-' + id);
+      if (!body) return;
+      const isOpen = body.style.display === 'block';
+      body.style.display = isOpen ? 'none' : 'block';
+      header.classList.toggle('open', !isOpen);
+    });
+  });
+
+  // Tab-specific
+  if (state.tab === 'image') {
+    sidebarBody.querySelector('#img-btn')?.addEventListener('click', () => imageInput.click());
+    sidebarBody.querySelector('#img-drop')?.addEventListener('click', () => imageInput.click());
+
+    // Clear log
+    sidebarBody.querySelector('#clear-log-btn')?.addEventListener('click', () => {
+      clearLog();
+      renderSidebar();
+    });
+
+    // Download log
+    sidebarBody.querySelector('#download-log-btn')?.addEventListener('click', () => {
+      downloadLog();
+    });
+
+    // Python: run code
+    sidebarBody.querySelector('#run-python-btn')?.addEventListener('click', () => {
+      executePythonCode();
+    });
+
+    // Python: reset to original
+    sidebarBody.querySelector('#reset-python-btn')?.addEventListener('click', () => {
+      resetToOriginal();
+      // Clear python output
+      const output = document.getElementById('python-output');
+      if (output) { output.style.display = 'none'; output.textContent = ''; }
+      renderSidebar();
+    });
+  }
+
+  if (state.tab === 'camera') {
+    sidebarBody.querySelector('#cam-start')?.addEventListener('click', () => startCamera(state.cameraDeviceId));
+    sidebarBody.querySelector('#cam-stop')?.addEventListener('click', () => { stopCamera(); renderSidebar(); });
+    sidebarBody.querySelector('#cam-select')?.addEventListener('change', (e) => {
+      state.cameraDeviceId = e.target.value;
+      if (state.cameraActive) { stopCamera(); startCamera(state.cameraDeviceId); }
+    });
+  }
+
+  if (state.tab === 'video') {
+    sidebarBody.querySelector('#vid-btn')?.addEventListener('click', () => videoInput.click());
+    sidebarBody.querySelector('#vid-drop')?.addEventListener('click', () => videoInput.click());
+    sidebarBody.querySelector('#vid-play')?.addEventListener('click', toggleVideo);
+    sidebarBody.querySelector('#vid-prog')?.addEventListener('click', (e) => {
+      const rect = e.target.getBoundingClientRect();
+      seekVideo(((e.clientX - rect.left) / rect.width) * 100);
+    });
+  }
+}
+
+// ============================================================
+// Tab switching (header)
+// ============================================================
+document.querySelectorAll('.sidebar-tab').forEach(btn => btn.addEventListener('click', () => {
+  const tab = btn.dataset.tab;
+  if (tab === 'camera') {
+    if (!state.cameraActive) { enumerateCameras().then(() => { renderSidebar(); startCamera(state.cameraDeviceId); }); }
+    else switchTab('camera');
+  } else if (tab === 'image') { stopLiveSources(); switchTab('image'); setStatus('', state.currentImage ? '图片就绪' : '就绪'); setPipelineStage(state.currentImage ? 'render' : 'idle'); }
+  else if (tab === 'video') { switchTab('video'); }
+}));
+
+// ============================================================
+// File inputs
+// ============================================================
+imageInput.addEventListener('change', e => { if (e.target.files[0]) loadImage(e.target.files[0]); e.target.value = ''; });
+videoInput.addEventListener('change', e => { if (e.target.files[0]) loadVideo(e.target.files[0]); e.target.value = ''; });
+
+// ============================================================
+// Drag & Drop
+// ============================================================
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('drop', e => {
+  e.preventDefault();
+  const f = e.dataTransfer.files[0];
+  if (!f) return;
+  if (f.type.startsWith('image/')) loadImage(f);
+  else if (f.type.startsWith('video/')) loadVideo(f);
+  else toast('不支持的文件类型', 'error');
+});
+
+// ============================================================
+// Keyboard shortcuts
+// ============================================================
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  switch (e.key.toLowerCase()) {
+    case '1': stopLiveSources(); switchTab('image'); break;
+    case '2': enumerateCameras().then(() => { renderSidebar(); if (!state.cameraActive) startCamera(state.cameraDeviceId); else switchTab('camera'); }); break;
+    case '3': switchTab('video'); break;
+    case 'r': state.channel = 'red'; updateInfoBar(); reprocess(); renderSidebar(); break;
+    case 'g': state.channel = 'green'; updateInfoBar(); reprocess(); renderSidebar(); break;
+    case 'b': state.channel = 'blue'; updateInfoBar(); reprocess(); renderSidebar(); break;
+    case 'l': state.channel = 'luminance'; updateInfoBar(); reprocess(); renderSidebar(); break;
+    case ' ': e.preventDefault(); state.autoRotate = !state.autoRotate; if (controls) controls.autoRotate = state.autoRotate; renderSidebar(); break;
+    case 'f': if (controls) { controls.target.set(0, 2, 0); camera.position.set(55, 42, 58); controls.update(); } break;
+    case 'enter':
+      if (e.ctrlKey && state.tab === 'image' && state.currentImage) {
+        e.preventDefault();
+        executePythonCode();
+      }
+      break;
+  }
+});
+
+// ============================================================
+// Animation Loop
+// ============================================================
+function animate() {
+  animId = requestAnimationFrame(animate);
+
+  const now = performance.now();
+  const dt = Math.min(0.1, (now - lastFrameTime) / 1000);
+  lastFrameTime = now;
+
+  // FPS
+  frameCount++;
+  if (now - fpsTimer >= 1000) { displayFps = Math.round(frameCount / ((now - fpsTimer) / 1000)); frameCount = 0; fpsTimer = now; fpsDisplay.textContent = 'FPS ' + displayFps; }
+
+  controls.update();
+  springUpdate(dt);
+
+  // Live sources
+  const isLive = (state.tab === 'camera' && state.cameraActive) || (state.tab === 'video' && state.videoLoaded && !hiddenVideo.paused);
+  if (isLive && hiddenVideo.readyState >= 2 && hiddenVideo.videoWidth > 0) {
+    processSource(hiddenVideo, hiddenVideo.videoWidth, hiddenVideo.videoHeight);
+  }
+
+  // Video progress
+  if (state.tab === 'video' && state.videoLoaded && !hiddenVideo.paused && hiddenVideo.duration) {
+    const fill = sidebarBody.querySelector('.video-progress-fill');
+    const time = sidebarBody.querySelector('.video-time');
+    if (fill) fill.style.width = (hiddenVideo.currentTime / hiddenVideo.duration * 100) + '%';
+    if (time) time.textContent = fmtTime(hiddenVideo.currentTime) + '/' + fmtTime(hiddenVideo.duration);
+  }
+
+  renderer.render(scene, camera);
+}
+
+// ============================================================
+// Resize
+// ============================================================
+window.addEventListener('resize', () => {
+  if (!camera || !renderer) return;
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ============================================================
+// Remote API — WebSocket client for external Python
+// ============================================================
+let wsClient = null;
+let wsReconnectTimer = null;
+
+function connectWebSocket() {
+  if (wsClient && wsClient.readyState === WebSocket.OPEN) return;
+
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const wsUrl = `${proto}//${location.hostname}:8765/ws`;
+
+  try {
+    wsClient = new WebSocket(wsUrl);
+    wsClient.onopen = () => {
+      state.wsConnected = true;
+      updateConnectionBadge();
+      console.log('[PixelViz] WebSocket connected');
+    };
+
+    wsClient.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        handleRemoteUpdate(data);
+      } catch (e) {
+        console.error('WS message parse error:', e);
+      }
+    };
+
+    wsClient.onclose = () => {
+      state.wsConnected = false;
+      updateConnectionBadge();
+      // Auto-reconnect after 3s
+      wsReconnectTimer = setTimeout(connectWebSocket, 3000);
+    };
+
+    wsClient.onerror = () => {
+      // Will trigger onclose
+    };
+  } catch (e) {
+    // WebSocket not available or server not running — that's OK
+    wsReconnectTimer = setTimeout(connectWebSocket, 8000);
+  }
+}
+
+function handleRemoteUpdate(data) {
+  if (!data.image) return;
+
+  // Apply remote settings if provided
+  if (data.resolution && data.resolution !== state.resolution) {
+    createGrid(data.resolution);
+  }
+  if (data.channel) {
+    state.channel = data.channel;
+    updateInfoBar();
+  }
+  if (data.height_scale) {
+    state.heightScale = data.height_scale;
+    updateInfoBar();
+  }
+
+  state.remoteMode = true;
+
+  // Decode base64 PNG
+  const img = new Image();
+  img.onload = () => {
+    const res = state.resolution;
+    procCanvas.width = res; procCanvas.height = res;
+    procCtx.clearRect(0, 0, res, res);
+    procCtx.drawImage(img, 0, 0, res, res);
+
+    // Extract and visualize
+    const pixels = extractPixels(procCanvas);
+    if (pixels) {
+      // Store original buffer for reset
+      const origData = procCtx.getImageData(0, 0, res, res);
+      state.originalPixelBuffer = new Uint8ClampedArray(origData.data);
+
+      // Sync filtered canvas
+      filteredCanvas.width = res; filteredCanvas.height = res;
+      filteredCtx.drawImage(procCanvas, 0, 0);
+
+      // Update 3D (snap)
+      const count = res * res;
+      const maxH = state.heightScale * 12;
+      const minH = 0.03;
+      const d = pixels.data;
+      for (let i = 0; i < count; i++) {
+        const off = i * 4;
+        const r = d[off], g = d[off + 1], b = d[off + 2];
+        let v;
+        switch (state.channel) {
+          case 'red': v = r; break;
+          case 'green': v = g; break;
+          case 'blue': v = b; break;
+          default: v = 0.299 * r + 0.587 * g + 0.114 * b;
+        }
+        targetH[i] = Math.max(minH, (v / 255) * maxH);
+        targetC[i] = equalizerColor(targetH[i], maxH);
+        currentH[i] = targetH[i]; velocityH[i] = 0;
+        currentC[i].copy(targetC[i]);
+      }
+      applyToMesh();
+      state.hasData = true;
+    }
+
+    updateMinimap();
+    updateMinimapHeader();
+    hideWelcome();
+    setPipelineStage('render');
+    updateConnectionBadge();
+  };
+  img.src = 'data:image/png;base64,' + data.image;
+}
+
+function updateConnectionBadge() {
+  const badge = document.getElementById('remote-badge');
+  if (!badge) return;
+  if (state.wsConnected) {
+    badge.textContent = '🔗 LIVE';
+    badge.style.color = 'var(--green)';
+  } else if (state.remoteMode) {
+    badge.textContent = '⚠ 离线';
+    badge.style.color = 'var(--orange)';
+  } else {
+    badge.textContent = '';
+  }
+}
+
+// Start WebSocket connection on load
+connectWebSocket();
+
+// ============================================================
+// Bootstrap — fast start, no waiting for OpenCV
+// ============================================================
+async function bootstrap() {
+  // Init Three.js immediately
+  initThree();
+  loadingMsg.textContent = '初始化 3D 引擎…';
+  loadingSub.textContent = '';
+
+  // Short delay to let Three.js scene render first frame
+  await new Promise(r => setTimeout(r, 200));
+
+  // Hide loading overlay — app is ready
+  loadingMsg.textContent = '就绪 ✓';
+  loadingSub.textContent = 'Canvas 2D 像素处理引擎';
+  setTimeout(() => loadingOverlay.classList.add('hidden'), 300);
+
+  // Initial UI
+  renderSidebar();
+  setStatus('', '就绪 — 上传图片 / 打开摄像头 / 加载视频');
+  setPipelineStage('idle');
+  updateInfoBar();
+
+  // Enumerate cameras (needs permission, will prompt when user clicks camera tab)
+  enumerateCameras();
+
+  // Load OpenCV.js silently in background (optional enhancement)
+  loadOpenCVBackground();
+
+  // Preload Pyodide in background (for advanced Python features)
+  preloadPyodide();
+}
+
+// Background Pyodide preloading
+async function preloadPyodide() {
+  if (state.pyodidePreloaded || state.pyodideLoading) return;
+  state.pyodidePreloaded = true;
+  try {
+    console.log('Preloading Pyodide in background...');
+    const ok = await initPyodide();
+    if (ok) console.log('Pyodide preloaded successfully');
+  } catch (e) {
+    console.log('Pyodide preload skipped:', e.message);
+  }
+}
+
+// Background OpenCV loading — non-blocking, app already works
+async function loadOpenCVBackground() {
+  try {
+    await waitForOpenCV();
+    if (typeof cv !== 'undefined' && cv.Mat) {
+      state.opencvReady = true;
+      console.log('OpenCV.js loaded in background:', cv.version);
+      // Update a subtle indicator
+      const badge = document.querySelector('.header-badge');
+      if (badge) badge.textContent = 'OpenCV ✓';
+    }
+  } catch (e) {
+    console.log('OpenCV not available, using Canvas 2D only');
+  }
+}
+
+lastFrameTime = performance.now();
+bootstrap();
+</script>
+</body>
+</html>
